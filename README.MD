@@ -95,7 +95,7 @@ export TAPO_PASSWORD="<your password>"
 - **PLUG ON/OFF REQUIRES A DOUBLE CLICK**
 - Tested on P110M running firmware `1.4.4`.
 - Even when provisioned locally with [tapo](https://github.com/mihai-dinculescu/tapo), the plug still reaches out to `security.iot.i.tplinkcloud.com`. Block that shit.
-- `get_device_usage()` can return `-1601` (`TIME_ERROR`) if the plug cannot synchronize its clock with an NTP server (keep outbound UDP port `123` open if you isolate the plug from WAN).
+- `get_device_usage()` can return `-1601` (`TIME_ERROR`) if the plug cannot synchronize its clock with an NTP server.
 
 ## License
 
