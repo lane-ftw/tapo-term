@@ -104,7 +104,8 @@ jobs:
       - name: Smoke-test web extra
         run: |
           python -m venv /tmp/webtest
-          /tmp/webtest/bin/pip install "dist/*.whl[web]"
+          wheel="$(ls dist/*.whl | head -n1)"
+          /tmp/webtest/bin/pip install "${wheel}[web]"
           /tmp/webtest/bin/python -c "from textual_serve.server import Server; print('ok')"
 
       - name: Upload pip distributions
