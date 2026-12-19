@@ -1,0 +1,9 @@
+config.toml
+tapo_term.py
+tapo_term.log
+__pycache__/
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
