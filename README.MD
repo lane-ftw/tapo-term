@@ -1,8 +1,9 @@
 # Tapo Terminal Power Monitor
 
 A terminal based dashboard for monitoring and controlling Tapo P110(M)/P115(M) smart plugs over your local network. <br>
-<img width="1020" height="218" alt="pic" src="https://github.com/user-attachments/assets/404979bc-b2e1-4dd7-a6d9-86146b1b0a1c" />
-<img width="1017" height="441" alt="pic2" src="https://github.com/user-attachments/assets/01f22320-8ba8-4879-875f-6a490f2b71e7" />
+![All Plugs](All_Plugs.png)
+![Per Plug](Per_Plug.png)
+
 
 
 
@@ -52,6 +53,12 @@ Install the project and its dependencies:
 python -m pip install .
 ```
 
+To enable `--serve` (browser mode), also install `textual-serve`:
+
+```bash
+python -m pip install textual-serve
+```
+
 ### Running
 
 ```bash
@@ -60,25 +67,20 @@ tapo-term
 
 The application will prompt for your login credentials.
 
-### One-file version
-
-The repository also includes `tapo-term-standalone.py`, a one file version that does not use `config.toml`.
-
-It still requires Python and the dependencies above. It's settings are edited directly in the Python file.
-
-Run it with:
+To serve the app in a browser instead of the terminal:
 
 ```bash
-python tapo-term-standalone.py
+tapo-term --serve
 ```
 
-</details>
+Web mode requires `TAPO_USERNAME` and `TAPO_PASSWORD` to be set beforehand.
 
+</details>
 
 <details>
 <summary>Configuration</summary>
 
-The config based version creates `config.toml` automatically on first launch.
+The app creates `config.toml` automatically on first launch.
 
 The file is created beside the application or executable when writable. Otherwise, it is created in the current user's standard config directory.
 
@@ -88,10 +90,10 @@ To open the settings file in your default editor:
 tapo-term --config
 ```
 
-To create or open `config.toml` in a specific directory:
+To create or open `config.toml` in a specific directory (opens it in your editor, then exits):
 
 ```bash
-tapo-term --config "C:\path\to\folder"
+tapo-term --config "/path/to/folder"
 ```
 
 Add an entry for each plug:
@@ -103,11 +105,13 @@ plugs = [
 ]
 
 [app]
-rate_per_kwh = 0.2000
-poll_timeout_s = 10
-more_button_width = 8
-theme = "custom"
-history_hours = 0
+rate_per_kwh = 0.2000 # Cost per kWh, used for the $ figures.
+poll_timeout_s = 10 # Seconds to wait for one plug to answer a poll before marking it offline.
+offline_retry_s = 10 # Seconds between retry attempts while a plug is offline or waiting for NTP.
+more_button_width = 8 # Width of the "More" dropdown button when tabs overflow.
+theme = "custom" # Default theme, "textual-dark", "dracula", whatever.
+history_hours = 0 # Default number of hours to look back in the Day view (0 = all available history).
+history_max_points = 86400 # Maximum number of live samples kept per plug.
 ```
 
 To skip the credential prompt, set your environment variables beforehand:
@@ -125,6 +129,7 @@ export TAPO_PASSWORD="<your password>"
 ```
 
 - Polling intervals on the `All Plugs` page are independent of the individual plug pages.
+- Offline plugs, and plugs waiting for NTP time sync, are retried every `offline_retry_s` seconds (default 10), independent of the configured poll interval.
 - Setting the device's name in `Device Info` saves the name directly to the plug (rejects empty names and names exceeding 128 UTF-8 bytes).
 
 ### Graph and history display
@@ -147,8 +152,6 @@ blocks = "▁▂▃▄▅▆▇█"
 
 ### Theme
 
-The selected theme is set under `[app]`:
-
 ```toml
 [app]
 theme = "custom"   # or "textual-dark", "dracula", whatever
@@ -156,6 +159,19 @@ theme = "custom"   # or "textual-dark", "dracula", whatever
 
 - The `custom` theme is defined under `[themes.custom]` in `config.toml`. Edit it there to change colors.
 - `custom_graph_colors` under `[graph]` is the gradient used by the graphs when `use_custom_colors` is true. Otherwise the gradient is derived from the active theme.
+
+### Web
+
+```toml
+[web]
+host = "127.0.0.1"   # Bind address. Keep on loopback unless a reverse proxy or VPN sits in front.
+port = 8000          # Port to listen on.
+public_url = ""      # Public URL when served behind a reverse proxy ("" = none).
+title = "Tapo Terminal Power Monitor"  # Browser tab title before the app sets its own.
+```
+
+- One app instance is created per visitor (handled by `textual-serve`).
+- Set `public_url` only when serving behind a reverse proxy so links and redirects use the external URL.
 
 ### Logging (off by default)
 
@@ -190,6 +206,58 @@ more_button_width = 8    # Width of the "More" dropdown button when tabs overflo
 
 </details>
 
+<details>
+<summary>Web</summary>
+
+Serve the dashboard in a browser using [`textual-serve`](https://github.com/Textualize/textual-serve). Each visitor gets their own independent app instance.
+
+### Requirements
+
+- `textual-serve` installed (`pip install textual-serve`)
+- `TAPO_USERNAME` and `TAPO_PASSWORD` set in the environment.
+### Running
+
+```bash
+tapo-term --serve
+```
+
+Then open `http://127.0.0.1:8000` in your browser.
+
+**Windows (PowerShell)**
+```powershell
+$Env:TAPO_USERNAME = "<your username>"
+$Env:TAPO_PASSWORD = "<your password>"
+tapo-term --serve
+```
+
+**Linux / macOS**
+```bash
+export TAPO_USERNAME="<your username>"
+export TAPO_PASSWORD="<your password>"
+tapo-term --serve
+```
+
+### Configuration
+
+Listen address, port, title, and reverse-proxy URL are configured under `[web]` in `config.toml`:
+
+```toml
+[web]
+host = "127.0.0.1"   # Keep on loopback unless a reverse proxy or VPN is in front.
+port = 8000
+public_url = ""      # Set when behind a reverse proxy.
+title = "Tapo Terminal Power Monitor"
+```
+
+- Keep `host = "127.0.0.1"` unless you have a reverse proxy or VPN in front.
+- Set `public_url` to the external URL when serving behind a reverse proxy.
+
+### Notes
+
+- `--serve` does not run the terminal UI; it hands off to `textual-serve`, which spawns a fresh `tapo-term` process per visitor.
+- `--serve` requires the optional `textual-serve` package. The import is lazy, so people who never use `--serve` don't need it installed.
+
+</details>
 
 <details>
 <summary>Keyboard shortcuts</summary>
@@ -203,16 +271,14 @@ more_button_width = 8    # Width of the "More" dropdown button when tabs overflo
 | `d` | Reverse graph direction | Dir |
 | `q` | Quit | Quit |
 | `f` | Toggle the footer | Footer |
-| `h` | Toggle history <img width="1017" height="441" alt="pic2" src="https://github.com/user-attachments/assets/a71972a9-79f6-4fc3-a2eb-a1af4fb338c1" />
-<img width="1020" height="218" alt="pic" src="https://github.com/user-attachments/assets/588fda0d-74b4-49da-be40-97cc7295e56d" />
-only mode | History |
+| `h` | Toggle history only mode | History |
 | `←` / `→` | Previous / next tab | Arrows |
 | `a` | Show All Plugs dashboard | All Plugs |
 | `1`–`9`, `0` | Select plug tabs 1–10 | Hidden by default |
 | `t` | Toggle the plug relay on/off (disabled by default) | Toggle |
 
 - Keyboard bindings are configured under `[bindings]` in `config.toml`. Set a binding to `""` to disable it.
-- The `[footer]` section controls which shortcuts are displayed. These settings do not disable the keys. Numbered plug shortcuts are hidden by default with `plug_numbers = false`.
+- Under `[bindings]`, `show = false` hides a shortcut from the footer without disabling the key. Numbered plug shortcuts (`select_plug_1` … `select_plug_10`) are hidden from the footer by default.
 - `t` (toggle relay) is disabled by default. Set `toggle_relay = "t"` under `[bindings]` in `config.toml` to enable it. THERE IS NO SAFETY, it turns the relay off with one button press.
 
 </details>
@@ -223,9 +289,8 @@ only mode | History |
 - **PLUG ON/OFF REQUIRES A DOUBLE CLICK**
 - Tested on P110M running firmware `1.4.4`.
 - Even when provisioned locally with [tapo](https://github.com/mihai-dinculescu/tapo), the plug still reaches out to `security.iot.i.tplinkcloud.com`. Block that shit.
-- `get_device_usage()` can return `-1601` (`TIME_ERROR`) if the plug cannot synchronize its clock with an NTP server. The app will display `Waiting for NTP time sync...` and automatically retry (once every poll interval) until the plug recovers.
-- If a plug is offline or fails to connect at startup, it will show up as `OFFLINE`. You can click the **Reconnect** button on the dashboard to try connecting to it again.
-- If a plug goes offline while the app is running, it will attempt to reconnect automatically in the background (once every poll interval).
+- `get_device_usage()` can return `-1601` (`TIME_ERROR`) if the plug cannot synchronize its clock with an NTP server. The app will display `Waiting for NTP time sync...` and retry every `offline_retry_s` seconds.
+- If a plug is offline or fails to connect at startup, it will show up as `OFFLINE`. Offline plugs are retried automatically every `offline_retry_s` seconds. The **Reconnect** button on the dashboard attempts every currently offline plug once, immediately, without waiting for the next scheduled retry.
 - If you like this check out [btop](https://github.com/aristocratos/btop)
 
 ## License
