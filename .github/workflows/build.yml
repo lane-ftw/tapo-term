@@ -21,31 +21,37 @@ jobs:
             platform: windows
             variant: tui
             mode: --onefile
+            name: tapo-term-windows
             asset: tapo-term-windows.exe
           - os: ubuntu-latest
             platform: linux
             variant: tui
             mode: --onefile
+            name: tapo-term-linux
             asset: tapo-term-linux
           - os: macos-latest
             platform: macos
             variant: tui
             mode: --onefile
+            name: tapo-term-macos
             asset: tapo-term-macos
           - os: windows-latest
             platform: windows
             variant: web
             mode: --onedir
+            name: tapo-term-web-windows
             asset: tapo-term-web-windows.zip
           - os: ubuntu-latest
             platform: linux
             variant: web
             mode: --onedir
+            name: tapo-term-web-linux
             asset: tapo-term-web-linux.tar.gz
           - os: macos-latest
             platform: macos
             variant: web
             mode: --onedir
+            name: tapo-term-web-macos
             asset: tapo-term-web-macos.tar.gz
 
     steps:
@@ -78,7 +84,7 @@ jobs:
           python -m PyInstaller \
             --clean --noconfirm \
             ${{ matrix.mode }} \
-            --name tapo-term-${{ matrix.variant }}-${{ matrix.platform }} \
+            --name ${{ matrix.name }} \
             --optimize 2 \
             --exclude-module tkinter \
             --exclude-module unittest \
@@ -97,18 +103,22 @@ jobs:
         run: |
           cd dist
           if [ "${{ matrix.platform }}" = "windows" ]; then
-            powershell -Command "Compress-Archive -Path 'tapo-term-web-windows' -DestinationPath 'tapo-term-web-windows.zip'"
+            powershell -Command "Compress-Archive -Path '${{ matrix.name }}' -DestinationPath '${{ matrix.asset }}'"
           else
-            tar -czf "tapo-term-web-${{ matrix.platform }}.tar.gz" "tapo-term-web-${{ matrix.platform }}"
+            tar -czf "${{ matrix.asset }}" "${{ matrix.name }}"
           fi
 
       - name: Test executable
         shell: bash
         run: |
           if [ "${{ matrix.variant }}" = "web" ]; then
-            ./dist/tapo-term-web-${{ matrix.platform }}/tapo-term-web-${{ matrix.platform }} --help
+            if [ "${{ matrix.platform }}" = "windows" ]; then
+              "./dist/${{ matrix.name }}/${{ matrix.name }}.exe" --help
+            else
+              "./dist/${{ matrix.name }}/${{ matrix.name }}" --help
+            fi
           else
-            ./dist/tapo-term-${{ matrix.platform }} --help
+            "./dist/${{ matrix.asset }}" --help
           fi
 
       - name: Upload artifact
@@ -173,7 +183,7 @@ jobs:
   publish:
     name: Publish to PyPI
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [package]
+    needs: [build, package, docker]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -195,11 +205,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: actions/download-artifact@v4
         with:
           pattern: tapo-term-*
           path: release-assets
           merge-multiple: true
+
       - name: Normalize sdist name for release
         run: |
           for f in release-assets/*.tar.gz; do
@@ -208,24 +223,48 @@ jobs:
               tapo_term-*) mv "$f" "${f//_/-}" ;;
             esac
           done
+
+      - name: Generate release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PREV=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
+          if [ -n "$PREV" ]; then
+            gh api "repos/${{ github.repository }}/releases/generate-notes" \
+              -f tag_name="${{ github.ref_name }}" \
+              -f previous_tag_name="$PREV" \
+              --jq .body > auto_notes.md
+          else
+            gh api "repos/${{ github.repository }}/releases/generate-notes" \
+              -f tag_name="${{ github.ref_name }}" \
+              --jq .body > auto_notes.md
+          fi
+
+      - name: Compose release body
+        run: |
+          cat > release-body.md << 'EOF'
+          ## Downloads
+
+          **Terminal app (double-click):**
+          - Windows: `tapo-term-windows.exe`
+          - Linux: `tapo-term-linux`
+          - macOS: `tapo-term-macos`
+
+          **Web UI (`--serve`, needs `TAPO_USERNAME` + `TAPO_PASSWORD` env):**
+          - Windows: `tapo-term-web-windows.zip` — unzip, run `tapo-term-web-windows.exe --serve`
+          - Linux: `tapo-term-web-linux.tar.gz` — untar, run `./tapo-term-web-linux --serve`
+          - macOS: `tapo-term-web-macos.tar.gz` — untar, run `./tapo-term-web-macos --serve`
+
+          **Other:**
+          - pip: `pip install tapo-term` (web: `pip install "tapo-term[web]"`)
+          - Docker: `docker run -e TAPO_USERNAME=… -e TAPO_PASSWORD=… -p 8000:8000 ghcr.io/lane-ftw/tapo-term:${{ github.ref_name }}`
+          - sdist/wheel: `tapo-term-${{ github.ref_name }}.tar.gz`, `tapo_term-${{ github.ref_name }}-py3-none-any.whl`
+
+          ---
+          EOF
+          cat auto_notes.md >> release-body.md 2>/dev/null || true
+
       - uses: softprops/action-gh-release@v2
         with:
           files: release-assets/*
-          generate_release_notes: true
-          body: |
-            ## Downloads
-
-            **Terminal app (double-click):**
-            - Windows: `tapo-term-windows.exe`
-            - Linux: `tapo-term-linux`
-            - macOS: `tapo-term-macos`
-
-            **Web UI (`--serve`, needs `TAPO_USERNAME` + `TAPO_PASSWORD` env):**
-            - Windows: `tapo-term-web-windows.zip` — unzip, run `tapo-term-web-windows.exe --serve`
-            - Linux: `tapo-term-web-linux.tar.gz` — untar, run `./tapo-term-web-linux --serve`
-            - macOS: `tapo-term-web-macos.tar.gz` — untar, run `./tapo-term-web-macos --serve`
-
-            **Other:**
-            - pip: `pip install tapo-term` (web: `pip install "tapo-term[web]"`)
-            - Docker: `docker run -e TAPO_USERNAME=… -e TAPO_PASSWORD=… -p 8000:8000 ghcr.io/lane-ftw/tapo-term:0.2.2`
-            - sdist/wheel: `tapo_term-0.2.2.tar.gz`, `tapo_term-0.2.2-py3-none-any.whl`
+          body_path: release-body.md
