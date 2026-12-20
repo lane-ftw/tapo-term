@@ -115,10 +115,30 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  publish:
+    name: Publish to PyPI
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [package]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/tapo-term
+    permissions:
+      id-token: write
+    steps:
+      - name: Download pip distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: tapo-term-python
+          path: dist/
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [build, package]
+    needs: [build, package, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write
