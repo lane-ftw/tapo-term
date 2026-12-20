@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tapo-term"
-version = "0.1.0"
+version = "0.2.0"
 description = "Tapo Terminal Power Monitor"
 readme = "README.MD"
 requires-python = ">=3.11"
