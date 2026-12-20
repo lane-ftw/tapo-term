@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    name: Build ${{ matrix.platform }}
+    name: Build ${{ matrix.variant }} ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -19,13 +19,34 @@ jobs:
         include:
           - os: windows-latest
             platform: windows
-            binary_file: tapo-term-windows.exe
+            variant: tui
+            mode: --onefile
+            asset: tapo-term-windows.exe
           - os: ubuntu-latest
             platform: linux
-            binary_file: tapo-term-linux
+            variant: tui
+            mode: --onefile
+            asset: tapo-term-linux
           - os: macos-latest
             platform: macos
-            binary_file: tapo-term-macos
+            variant: tui
+            mode: --onefile
+            asset: tapo-term-macos
+          - os: windows-latest
+            platform: windows
+            variant: web
+            mode: --onedir
+            asset: tapo-term-web-windows.zip
+          - os: ubuntu-latest
+            platform: linux
+            variant: web
+            mode: --onedir
+            asset: tapo-term-web-linux.tar.gz
+          - os: macos-latest
+            platform: macos
+            variant: web
+            mode: --onedir
+            asset: tapo-term-web-macos.tar.gz
 
     steps:
       - name: Check out repository
@@ -42,82 +63,112 @@ jobs:
         run: python -c "from pathlib import Path; Path('tapo_term.py').write_bytes(Path('tapo-term.py').read_bytes())"
 
       - name: Install dependencies
+        shell: bash
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pyinstaller
+          if [ "${{ matrix.variant }}" = "web" ]; then
+            python -m pip install -r requirements.txt ".[web]" pyinstaller
+          else
+            python -m pip install -r requirements.txt pyinstaller
+          fi
 
       - name: Build executable
-        run: >-
-          python -m PyInstaller
-          --clean
-          --noconfirm
-          --onefile
-          --name tapo-term-${{ matrix.platform }}
-          --collect-all tapo
-          --collect-all textual
-          --collect-all rich
-          tapo_term.py
-
-      - name: Test executable (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: .\dist\${{ matrix.binary_file }} --help
-
-      - name: Test executable (macOS/Linux)
-        if: runner.os != 'Windows'
         shell: bash
-        run: ./dist/${{ matrix.binary_file }} --help
+        run: |
+          python -m PyInstaller \
+            --clean --noconfirm \
+            ${{ matrix.mode }} \
+            --name tapo-term-${{ matrix.variant }}-${{ matrix.platform }} \
+            --optimize 2 \
+            --exclude-module tkinter \
+            --exclude-module unittest \
+            --exclude-module pydoc \
+            --exclude-module doctest \
+            --exclude-module test \
+            --collect-all tapo \
+            --collect-all textual \
+            --collect-all rich \
+            ${{ matrix.variant == 'web' && '--collect-all textual_serve' || '' }} \
+            tapo_term.py
 
-      - name: Upload executable
+      - name: Package onedir
+        if: matrix.variant == 'web'
+        shell: bash
+        run: |
+          cd dist
+          if [ "${{ matrix.platform }}" = "windows" ]; then
+            powershell -Command "Compress-Archive -Path 'tapo-term-web-windows' -DestinationPath 'tapo-term-web-windows.zip'"
+          else
+            tar -czf "tapo-term-web-${{ matrix.platform }}.tar.gz" "tapo-term-web-${{ matrix.platform }}"
+          fi
+
+      - name: Test executable
+        shell: bash
+        run: |
+          if [ "${{ matrix.variant }}" = "web" ]; then
+            ./dist/tapo-term-web-${{ matrix.platform }}/tapo-term-web-${{ matrix.platform }} --help
+          else
+            ./dist/tapo-term-${{ matrix.platform }} --help
+          fi
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tapo-term-${{ matrix.platform }}
-          path: dist/${{ matrix.binary_file }}
+          name: tapo-term-${{ matrix.variant }}-${{ matrix.platform }}
+          path: dist/${{ matrix.asset }}
           if-no-files-found: error
 
   package:
     name: Build pip package
     runs-on: ubuntu-latest
-
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-
-      - name: Generate importable module
-        run: python -c "from pathlib import Path; Path('tapo_term.py').write_bytes(Path('tapo-term.py').read_bytes())"
-
-      - name: Install build tool
-        run: python -m pip install --upgrade build
-
-      - name: Build pip distributions
-        run: python -m build
-
+      - run: python -c "from pathlib import Path; Path('tapo_term.py').write_bytes(Path('tapo-term.py').read_bytes())"
+      - run: python -m pip install --upgrade build
+      - run: python -m build
       - name: Smoke-test wheel
         run: |
           python -m venv /tmp/test
           /tmp/test/bin/pip install dist/*.whl
           /tmp/test/bin/tapo-term --help
-
       - name: Smoke-test web extra
         run: |
           python -m venv /tmp/webtest
           wheel="$(ls dist/*.whl | head -n1)"
           /tmp/webtest/bin/pip install "${wheel}[web]"
           /tmp/webtest/bin/python -c "from textual_serve.server import Server; print('ok')"
-
-      - name: Upload pip distributions
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: tapo-term-python
           path: dist/*
           if-no-files-found: error
+
+  docker:
+    name: Build and push Docker image
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/tapo-term:latest
+            ghcr.io/${{ github.repository_owner }}/tapo-term:${{ github.ref_name }}
 
   publish:
     name: Publish to PyPI
@@ -130,14 +181,11 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - name: Download pip distributions
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: tapo-term-python
           path: dist/
-
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@release/v1
 
   release:
     name: Publish GitHub Release
@@ -146,26 +194,38 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-
     steps:
-      - name: Download build artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           pattern: tapo-term-*
           path: release-assets
           merge-multiple: true
-
-      - name: Normalize release asset names
+      - name: Normalize sdist name for release
         run: |
-          for f in release-assets/*.tar.gz release-assets/*.whl; do
+          for f in release-assets/*.tar.gz; do
             [ -e "$f" ] || continue
-            dir=$(dirname "$f")
-            base=$(basename "$f")
-            mv "$f" "$dir/${base//_/-}"
+            case "$(basename "$f")" in
+              tapo_term-*) mv "$f" "${f//_/-}" ;;
+            esac
           done
-
-      - name: Create or update GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v2
         with:
           files: release-assets/*
           generate_release_notes: true
+          body: |
+            ## Downloads
+
+            **Terminal app (double-click):**
+            - Windows: `tapo-term-windows.exe`
+            - Linux: `tapo-term-linux`
+            - macOS: `tapo-term-macos`
+
+            **Web UI (`--serve`, needs `TAPO_USERNAME` + `TAPO_PASSWORD` env):**
+            - Windows: `tapo-term-web-windows.zip` — unzip, run `tapo-term-web-windows.exe --serve`
+            - Linux: `tapo-term-web-linux.tar.gz` — untar, run `./tapo-term-web-linux --serve`
+            - macOS: `tapo-term-web-macos.tar.gz` — untar, run `./tapo-term-web-macos --serve`
+
+            **Other:**
+            - pip: `pip install tapo-term` (web: `pip install "tapo-term[web]"`)
+            - Docker: `docker run -e TAPO_USERNAME=… -e TAPO_PASSWORD=… -p 8000:8000 ghcr.io/lane-ftw/tapo-term:0.2.2`
+            - sdist/wheel: `tapo_term-0.2.2.tar.gz`, `tapo_term-0.2.2-py3-none-any.whl`
