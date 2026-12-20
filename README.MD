@@ -21,6 +21,18 @@ No separate logging or database is required. Historical energy data is retrieved
 - TP-Link Tapo P110 / P110M / P115 / P115M smart plugs
 - Plug on your LAN
 
+### PyPI
+
+```bash
+pip install tapo-term
+```
+
+For browser mode (`--serve`):
+
+```bash
+pip install "tapo-term[web]"
+```
+
 ### Prebuilt executable
 
 Download the executable for your operating system from GitHub Releases and run it. No separate Python installation or dependency installation is required.
@@ -53,7 +65,13 @@ Install the project and its dependencies:
 python -m pip install .
 ```
 
-To enable `--serve` (browser mode), also install `textual-serve`:
+To enable `--serve` (browser mode), install the `web` extra:
+
+```bash
+python -m pip install ".[web]"
+```
+
+Or, if `tapo-term` is already installed:
 
 ```bash
 python -m pip install textual-serve
@@ -164,7 +182,7 @@ theme = "custom"   # or "textual-dark", "dracula", whatever
 
 ```toml
 [web]
-host = "127.0.0.1"   # Bind address. Keep on loopback unless a reverse proxy or VPN sits in front.
+host = "127.0.0.1"   # Bind address. 
 port = 8000          # Port to listen on.
 public_url = ""      # Public URL when served behind a reverse proxy ("" = none).
 title = "Tapo Terminal Power Monitor"  # Browser tab title before the app sets its own.
@@ -213,8 +231,9 @@ Serve the dashboard in a browser using [`textual-serve`](https://github.com/Text
 
 ### Requirements
 
-- `textual-serve` installed (`pip install textual-serve`)
+- `tapo-term` installed with the `web` extra: `pip install "tapo-term[web]"`
 - `TAPO_USERNAME` and `TAPO_PASSWORD` set in the environment.
+
 ### Running
 
 ```bash
@@ -249,7 +268,6 @@ public_url = ""      # Set when behind a reverse proxy.
 title = "Tapo Terminal Power Monitor"
 ```
 
-- Keep `host = "127.0.0.1"` unless you have a reverse proxy or VPN in front.
 - Set `public_url` to the external URL when serving behind a reverse proxy.
 
 ### Notes
@@ -279,7 +297,11 @@ title = "Tapo Terminal Power Monitor"
 
 - Keyboard bindings are configured under `[bindings]` in `config.toml`. Set a binding to `""` to disable it.
 - Under `[bindings]`, `show = false` hides a shortcut from the footer without disabling the key. Numbered plug shortcuts (`select_plug_1` … `select_plug_10`) are hidden from the footer by default.
-- `t` (toggle relay) is disabled by default. Set `toggle_relay = "t"` under `[bindings]` in `config.toml` to enable it. THERE IS NO SAFETY, it turns the relay off with one button press.
+- `t` (toggle relay) is disabled by default. Set the `key` field in the `toggle_relay` binding to `"t"` under `[bindings]` in `config.toml`:
+
+    toggle_relay = { key = "t", show = false, label = "Toggle" }
+
+  THERE IS NO SAFETY, it turns the relay off with one button press.
 
 </details>
 
