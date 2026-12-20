@@ -155,6 +155,15 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      - name: Normalize release asset names
+        run: |
+          for f in release-assets/*.tar.gz release-assets/*.whl; do
+            [ -e "$f" ] || continue
+            dir=$(dirname "$f")
+            base=$(basename "$f")
+            mv "$f" "$dir/${base//_/-}"
+          done
+
       - name: Create or update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
