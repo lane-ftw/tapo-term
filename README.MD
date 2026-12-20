@@ -113,7 +113,6 @@ To create or open `config.toml` in a specific directory (opens it in your editor
 ```bash
 tapo-term --config "/path/to/folder"
 ```
-
 Add an entry for each plug:
 
 ```toml
@@ -130,6 +129,8 @@ more_button_width = 8 # Width of the "More" dropdown button when tabs overflow.
 theme = "custom" # Default theme, "textual-dark", "dracula", whatever.
 history_hours = 0 # Default number of hours to look back in the Day view (0 = all available history).
 history_max_points = 86400 # Maximum number of live samples kept per plug.
+show_footer = true # Show the keyboard shortcut bar when the application starts.
+history_only = false # Start plug views in history only mode, hiding live telemetry and graph.
 ```
 
 To skip the credential prompt, set your environment variables beforehand:
@@ -156,7 +157,8 @@ These settings are under `[graph]` in `config.toml`:
 
 ```toml
 [graph]
-style = "braille"                 # "blocks" or "braille"
+style = "braille"                 # Per Plug "blocks" or "braille"
+dashboard_style = "braille"       # All Plugs graphs: "blocks" or "braille"
 height_braille = 4                # Number of text rows the detail graph should occupy
 height_blocks = 4
 reverse = true                    # True = newest sample on the left

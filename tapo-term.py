@@ -8,8 +8,6 @@ import os
 import subprocess
 import sys
 import shlex
-from rich.cells import cell_len
-from textual.widget import Widget
 from calendar import monthrange
 from collections import deque
 from dataclasses import dataclass, field
@@ -17,31 +15,39 @@ from datetime import datetime, time, timedelta
 from typing import Any, Optional, cast
 from tapo import ApiClient
 from tapo.requests import EnergyDataInterval
+from rich import print as rprint
 from rich.text import Text
+from rich.cells import cell_len
+from rich.markup import escape as resc 
 from textual import events
 from textual.color import Color
 from textual.css.query import NoMatches
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.widget import Widget
 from textual.widgets import Button, Footer, Input, Select, Static
 from textual.widgets._footer import FooterKey
 from textual.theme import Theme
 
-# https://github.com/lane-ftw/tapo-term
+
 # ==========================================================
 # Settings
 # ==========================================================
 
 # config.toml is created beside the Python file or executable when writable.
 # Otherwise, it is created in the current user's standard config directory.
-DEFAULT_CONFIG_TOML = r'''# Tapo Terminal Power Monitor settings
+DEFAULT_CONFIG_TOML = r'''# https://github.com/lane-ftw/tapo-term
+# tapo-term settings 
 
 # Set $Env:TAPO_USERNAME = "<your username>" and $Env:TAPO_PASSWORD= "<your password>"
 # if you don't want to be prompted
 
 # Add one entry per plug.
-plugs = [{ ip = "X.X.X.X" }, { ip = "Y.Y.Y.Y" }]
+plugs = [
+    { ip = "X.X.X.X" },
+    { ip = "Y.Y.Y.Y" },
+]
 
 [app]
 rate_per_kwh = 0.2000
@@ -200,6 +206,8 @@ title = "Tapo Terminal Power Monitor"
 #                 $Env:TAPO_LOG_LEVEL = "DEBUG"
 # LOG_FILE is generated automatically beside the source file or packaged executable.
 '''
+
+
 
 
 def get_app_directory() -> str:
@@ -382,11 +390,72 @@ def merge_defaults(defaults: dict[str, Any], user: dict[str, Any]) -> dict[str, 
             merged[key] = value
     return merged
 
+def _wait_for_keypress() -> None:
+    """Block until any key is pressed. Returns immediately if stdin is not a TTY."""
+    if sys.stdin is None or not sys.stdin.isatty():
+        return
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            key = msvcrt.getch()
+            # Extended keys (arrows, F-keys) arrive as two bytes: a prefix
+            # (\x00 or \xe0) followed by a scan code. Consume the second byte
+            # so it is not left in the input buffer for the next read.
+            if key in (b"\x00", b"\xe0"):
+                msvcrt.getch()
+            return
+        import termios
+        import tty
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+        try:
+            tty.setraw(fd)
+            sys.stdin.read(1)
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+    except Exception:
+        # Raw mode unavailable (unusual terminal, redirected stdin after the
+        # isatty check, etc.) — don't hang the process.
+        pass
+
 
 def load_config() -> dict[str, Any]:
-    """Load the default config.toml and apply its settings to the application."""
+    """Load config.toml and apply its settings.
+
+    First run (no config beside the app and none in the user config dir):
+    create the default config, print where it was written and what to do
+    next, wait for a keypress, then exit.
+    """
     global CONFIG_PATH
-    config_path = create_config_file()
+
+    app_path = get_config_path()
+    user_path = get_user_config_path()
+    if os.path.isfile(app_path):
+        config_path = app_path
+    elif os.path.isfile(user_path):
+        config_path = user_path
+    else:
+        config_path = create_config_file()
+        rprint(
+            f"[bold bright_white]No config.toml found[/] created default at:\n"
+            f"  [bold cyan]{resc(config_path)}[/]\n"
+            "\n"
+            "  [green]1.[/] Edit it ([bold cyan]tapo-term --config[/]) and replace the placeholder plugs with your plug IPs.\n"
+            "     [bold blue](X.X.X.X / Y.Y.Y.Y)[/]\n"
+            "  [green]2.[/] Set [bold cyan]TAPO_USERNAME[/] and [bold cyan]TAPO_PASSWORD[/] in your environment\n"
+            "     or you will be prompted on the next run.\n"
+            "  [green]3.[/] Run the app again.\n",
+            flush=True,
+        )
+        _t = Text()
+        _t.append("Press any key to exit ", style="green")
+        _t.append(" <3 ", style="bold bright_yellow")
+        rprint(_t, flush=True)
+
+
+        _wait_for_keypress()
+        raise SystemExit(0)
+
     CONFIG_PATH = config_path
     try:
         with open(config_path, "rb") as config_file:
@@ -404,7 +473,6 @@ def load_config() -> dict[str, Any]:
     except (KeyError, TypeError, ValueError) as err:
         raise SystemExit(f"Invalid setting in {config_path}: {err}") from err
     return config
-
 
 def open_config_file(config_override: Optional[str] = None) -> None:
     """Open config.toml with the operating system's default editor."""
@@ -1389,7 +1457,11 @@ class TapoTerm(App):
         self._dashboard_rows = [
             _DashboardRow.from_dom(self, i) for i in range(len(self.plugs))
         ]
-
+        for row in self._dashboard_rows:
+            row.poll_sel.styles.border = None
+            row.poll_sel.styles.margin = 0
+            row.poll_sel.styles.padding = 0
+            row.status_btn.styles.margin = 0
         # Draw the UI immediately so the user sees something.
         self._show_view("dashboard")
         self._sync_history_controls()

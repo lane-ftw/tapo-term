@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=68", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "tapo-term"
-version = "0.2.1"
+dynamic = ["version"]
 description = "Tapo Terminal Power Monitor"
 readme = "README.MD"
 requires-python = ">=3.11"
@@ -17,6 +17,8 @@ dependencies = [
 
 [project.optional-dependencies]
 web = ["textual-serve>=1.0,<2.0"]
+
+[tool.setuptools_scm]
 
 [project.scripts]
 tapo-term = "tapo_term:main"
